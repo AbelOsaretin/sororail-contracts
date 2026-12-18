@@ -3,15 +3,17 @@ use soroban_sdk::{contracttype, Address, BytesN};
 /// The escrow lifecycle.
 ///
 /// ```text
-/// Created ──fund──▶ Funded ──release──▶ Released
+/// Created ──cancel──▶ Cancelled
+///    │
+///    └──fund──▶ Funded ──release──▶ Released
 ///                     │
 ///                     ├────refund────▶ Refunded
 ///                     │
 ///                     └───dispute────▶ Disputed ──resolve──▶ Resolved
 /// ```
 ///
-/// `Released`, `Refunded` and `Resolved` are terminal. Every other transition
-/// is illegal and returns an error rather than panicking.
+/// `Released`, `Refunded`, `Resolved` and `Cancelled` are terminal. Every
+/// other transition is illegal and returns an error rather than panicking.
 ///
 /// Escrow is the only contract with an explicit state enum because it is the
 /// only one whose lifecycle branches: `Funded` has three exits and `Disputed`
@@ -26,7 +28,7 @@ pub enum State {
     /// Configured, but the depositor has not transferred the funds yet.
     ///
     /// Reachable only from `init`. Transitions to `Funded` via `fund`, or to
-    /// `Refunded` via `cancel` (the depositor backing out before funding).
+    /// `Cancelled` via `cancel` (the depositor backing out before funding).
     Created = 0,
     /// Holding the funds, awaiting release, refund or dispute.
     ///
@@ -40,8 +42,9 @@ pub enum State {
     Released = 2,
     /// Returned to the depositor. Terminal.
     ///
-    /// Reached from `Created` via `cancel`, from `Funded` via `refund`, or
-    /// from `Disputed` via `refund` (arbiter grace-period recovery).
+    /// Reached from `Funded` via `refund`, or from `Disputed` via `refund`
+    /// (arbiter grace-period recovery) or `resolve_timeout`. Funds were held
+    /// and went back to the depositor.
     Refunded = 3,
     /// Frozen pending an arbiter decision.
     ///
@@ -53,12 +56,21 @@ pub enum State {
     ///
     /// Reached from `Disputed` via `resolve`.
     Resolved = 5,
+    /// Backed out by the depositor before funding. Terminal.
+    ///
+    /// Reached from `Created` via `cancel`. Nothing was ever held, which
+    /// distinguishes it from `Refunded`. Appended last so existing
+    /// discriminants keep their values.
+    Cancelled = 6,
 }
 
 impl State {
     /// Whether no further transition is possible.
     pub fn is_terminal(self) -> bool {
-        matches!(self, State::Released | State::Refunded | State::Resolved)
+        matches!(
+            self,
+            State::Released | State::Refunded | State::Resolved | State::Cancelled
+        )
     }
 }
 

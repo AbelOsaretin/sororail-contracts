@@ -22,6 +22,27 @@ fn init_stores_the_agreement() {
 }
 
 #[test]
+fn init_rejects_the_contract_itself_as_token() {
+    let te = TestEnv::at(START_TS);
+    let env = te.env().clone();
+    let client = EscrowContractClient::new(&env, &env.register(EscrowContract, ()));
+    assert_eq!(
+        client.try_init(
+            &te.make_address(),
+            &te.make_address(),
+            &None,
+            &client.address,
+            &AMOUNT,
+            &DEADLINE,
+            &None,
+            &None,
+            &0,
+        ),
+        Err(Ok(Error::IdenticalParties))
+    );
+}
+
+#[test]
 fn init_stores_reference_and_defaults_to_none() {
     let f = Fixture::new(true);
     assert_eq!(f.client.get().reference, None);

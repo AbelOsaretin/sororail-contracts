@@ -6,7 +6,10 @@ use crate::{
     types::{Escrow, State},
 };
 
-const DISPUTE_GRACE_PERIOD_SECONDS: u64 = 7 * 24 * 60 * 60;
+/// Seconds after an escrow's `deadline` before a `Disputed` escrow becomes
+/// refundable by anyone, recovering funds from an unresponsive arbiter.
+/// Seven days. See "Escrow dispute timeout" in SECURITY.md.
+pub const DISPUTE_GRACE_PERIOD_SECONDS: u64 = 7 * 24 * 60 * 60;
 
 #[contract]
 pub struct EscrowContract;
@@ -57,6 +60,9 @@ impl EscrowContract {
         if storage::is_initialized(&env) {
             return Err(Error::AlreadyInitialized);
         }
+        // An escrow that holds its own address as the token could never move
+        // funds: reject it here instead of failing later at `fund` (#579).
+        auth::require_distinct(&token, &env.current_contract_address())?;
         math::require_positive(amount)?;
         if deadline <= env.ledger().timestamp() {
             return Err(Error::InvalidTimeRange);
@@ -120,7 +126,7 @@ impl EscrowContract {
         auth::require(escrow.state == State::Created, Error::EscrowNotCancellable)?;
         escrow.depositor.require_auth();
 
-        escrow.state = State::Refunded;
+        escrow.state = State::Cancelled;
         storage::save(&env, &escrow);
 
         events::Cancelled {
@@ -222,8 +228,7 @@ impl EscrowContract {
         let now = env.ledger().timestamp();
         // If disputed and past the grace period, allow recovery by anyone.
         if escrow.state == State::Disputed {
-            let dispute_timeout = escrow.deadline.saturating_add(DISPUTE_GRACE_PERIOD_SECONDS);
-            if now >= dispute_timeout {
+            if now >= Self::grace_ends_at(&escrow) {
                 escrow.state = State::Refunded;
                 storage::save(&env, &escrow);
                 Self::pay(&env, &escrow, &escrow.depositor, escrow.amount);
@@ -387,9 +392,29 @@ impl EscrowContract {
         let now = env.ledger().timestamp();
         Ok(match escrow.state {
             State::Funded => escrow.arbiter.is_some() || now >= escrow.deadline,
-            State::Disputed => now >= escrow.deadline.saturating_add(DISPUTE_GRACE_PERIOD_SECONDS),
+            State::Disputed => now >= Self::grace_ends_at(&escrow),
             _ => false,
         })
+    }
+
+    /// Earliest ledger time at which a `Disputed` escrow can be refunded
+    /// without the arbiter, or `None` in every other state.
+    ///
+    /// That is the sooner of the grace-period refund (`deadline` plus
+    /// [`DISPUTE_GRACE_PERIOD_SECONDS`], open to anyone via `refund`) and,
+    /// when `init` set a `dispute_timeout`, `disputed_at + dispute_timeout`
+    /// (open to either party via `resolve_timeout`). Read-only, so it does
+    /// not extend the TTL.
+    pub fn dispute_unlocks_at(env: Env) -> Result<Option<u64>, Error> {
+        let escrow = storage::load_view(&env)?;
+        if escrow.state != State::Disputed {
+            return Ok(None);
+        }
+        let grace_ends_at = Self::grace_ends_at(&escrow);
+        Ok(Some(match escrow.disputed_at.zip(escrow.dispute_timeout) {
+            Some((disputed_at, timeout)) => grace_ends_at.min(disputed_at.saturating_add(timeout)),
+            None => grace_ends_at,
+        }))
     }
 
     /// Splits the funds between the parties. Arbiter only.
@@ -503,6 +528,11 @@ impl EscrowContract {
         escrow.state == State::Created && now < escrow.deadline
     }
     /// Errors unless the escrow is holding funds and still open.
+    /// Time at which the grace-period refund of a disputed escrow opens.
+    fn grace_ends_at(escrow: &Escrow) -> u64 {
+        escrow.deadline.saturating_add(DISPUTE_GRACE_PERIOD_SECONDS)
+    }
+
     fn require_funded(escrow: &Escrow) -> Result<(), Error> {
         if escrow.state.is_terminal() {
             return Err(Error::EscrowClosed);

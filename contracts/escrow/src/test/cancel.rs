@@ -5,10 +5,11 @@ use super::*;
 // --------------------------------------------------------------- cancel
 
 #[test]
-fn cancel_transitions_created_to_refunded() {
+fn cancel_transitions_created_to_cancelled() {
     let f = Fixture::new(true);
     f.client.cancel();
-    assert_eq!(f.client.state(), State::Refunded);
+    assert_eq!(f.client.state(), State::Cancelled);
+    assert!(f.client.state().is_terminal());
 }
 
 // `cancel` takes no caller argument -- it authorizes internally via

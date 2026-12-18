@@ -91,7 +91,8 @@ The `escrow` contract requires an arbiter to resolve disputed escrows by calling
 `resolve()`. If the arbiter's key is lost or they become unresponsive, funds
 would otherwise be locked permanently in the `Disputed` state. To mitigate this:
 
-- Once the original `deadline` passes, a 7-day grace period begins.
+- Once the original `deadline` passes, a 7-day grace period begins
+  (`DISPUTE_GRACE_PERIOD_SECONDS` in `contracts/escrow/src/contract.rs`).
 - If a dispute remains unresolved after this grace period, **anyone** may call
   `refund()` to return the full amount to the original depositor, recovering
   funds from an unresponsive arbiter.
