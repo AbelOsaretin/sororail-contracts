@@ -161,6 +161,28 @@ jobs:
         with:
           name: wasm
           path: target/wasm32v1-none/release/*.wasm
+      # Issue #625: size table in the job summary, with the delta against the PR's
+      # base branch. The base build runs only on pull requests.
+      - name: build base branch wasm
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$BASE_REF"
+          git worktree add --detach "$RUNNER_TEMP/base" FETCH_HEAD
+          cd "$RUNNER_TEMP/base"
+          cargo build --workspace --exclude sororail-integration-tests --target wasm32v1-none --release --target-dir "$RUNNER_TEMP/base-target"
+      - name: wasm size report
+        env:
+          BASE_DIR: ${{ runner.temp }}/base-target/wasm32v1-none/release
+        run: |
+          base=""
+          if [ "${{ github.event_name }}" = "pull_request" ] && [ -d "$BASE_DIR" ]; then base="$BASE_DIR"; fi
+          {
+            echo "## Wasm sizes"
+            ./scripts/wasm_size_report.sh target/wasm32v1-none/release "$base"
+          } >> "$GITHUB_STEP_SUMMARY"
       # Fail if any contract wasm exceeds the Soroban size budget (256 KiB).
       - name: check wasm sizes
         run: ./scripts/check_wasm_sizes.sh target/wasm32v1-none/release
