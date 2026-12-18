@@ -84,3 +84,31 @@ jobs:
           path: contracts/common/fuzz/artifacts/
           if-no-files-found: ignore
           retention-days: 30
+
+  # Opens or updates one tracking issue when the scheduled run fails. Manual runs
+  # are excluded, so only the weekly schedule creates or updates the issue.
+  notify-on-failure:
+    name: open or update tracking issue
+    needs: fuzz
+    if: failure() && github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7
+        with:
+          script: |
+            const title = "Scheduled fuzz smoke is failing";
+            const label = "scheduled-failure";
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const body = `The scheduled fuzz smoke run failed. Latest run: ${runUrl}`;
+            const { owner, repo } = context.repo;
+            const { data: open } = await github.rest.issues.listForRepo({
+              owner, repo, state: "open", labels: label, per_page: 100,
+            });
+            const existing = open.find((issue) => issue.title === title);
+            if (existing) {
+              await github.rest.issues.createComment({ owner, repo, issue_number: existing.number, body });
+            } else {
+              await github.rest.issues.create({ owner, repo, title, body, labels: [label] });
+            }
