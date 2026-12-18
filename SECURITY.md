@@ -127,6 +127,60 @@ from the arbiter to the clock:
   the arbiter as the only path out of a dispute, apart from the 7-day grace
   period above.
 
+#### How the dispute timeout and the grace period combine
+
+Two clocks can end a dispute in the depositor's favour. They are independent,
+and **whichever opens first applies**:
+
+- `resolve_timeout` opens at `disputed_at + dispute_timeout` and is callable by
+  the depositor or the beneficiary only.
+- `refund` opens at `deadline + 7 days` and is callable by anyone.
+
+Both refund the full amount to the depositor, and both lose to the arbiter's
+`resolve` until one of them lands. Raising a dispute after the `deadline` does
+not restart the grace period, because it is measured from the `deadline`.
+
+```text
+Case 1  Dispute before the deadline, short timeout
+  time ──►  D            T           deadline                  deadline+7d
+            │            │              │                          │
+            dispute      resolve_timeout opens (parties only)      refund opens (anyone)
+  first to open: resolve_timeout
+
+Case 2  Dispute before the deadline, long timeout
+  time ──►  D          deadline          deadline+7d              T
+            │             │                  │                    │
+            dispute       │                  refund opens (anyone)  resolve_timeout opens
+  first to open: refund
+
+Case 3  Dispute after the deadline, inside the grace period
+  time ──►  deadline        D          T                 deadline+7d
+               │            │          │                      │
+               │            dispute    resolve_timeout opens  refund opens (anyone)
+  first to open: resolve_timeout (refund stays closed until deadline+7d)
+
+Case 4  Dispute after the grace period
+  time ──►  deadline        deadline+7d      D
+               │                │            │
+               │                │            dispute: refund is already open (anyone)
+  first to open: refund, immediately (timeout is irrelevant)
+```
+
+`D` is `disputed_at`, `T` is `disputed_at + dispute_timeout`. Each boundary is
+inclusive. With `dispute_timeout = None`, only the `refund` clock exists.
+
+| Path | Test |
+| --- | --- |
+| Case 1: `resolve_timeout` opens first | `timeline_a_dispute_before_deadline_timeout_opens_before_the_deadline` |
+| Case 2: grace refund opens first | `timeline_b_dispute_before_deadline_grace_opens_first_when_timeout_is_longer` |
+| Grace boundary, one second early | `timeline_c_grace_refund_is_closed_one_second_before_the_grace_ends` |
+| Case 3: dispute after the deadline | `timeline_d_dispute_after_deadline_timeout_opens_inside_the_grace_period` |
+| Case 4: dispute after the grace period | `timeline_e_dispute_after_the_grace_period_is_refundable_immediately` |
+| Timeout boundary, inclusive | `resolve_timeout_is_rejected_one_second_before_the_timeout`, `resolve_timeout_refunds_the_depositor_at_exactly_the_timeout` |
+| Arbiter wins before either clock lands | `arbiter_resolving_just_before_the_timeout_wins` |
+
+All of these tests are in `contracts/escrow/src/test/dispute_timeout.rs`.
+
 ### Token authorization revocation
 
 A Stellar Asset Contract with `AUTH_REQUIRED` and `AUTH_REVOCABLE` can

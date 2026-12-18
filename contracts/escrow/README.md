@@ -30,6 +30,7 @@ Illegal transitions return typed errors; they never panic.
 | `refund` | depositor (after deadline) or arbiter | Returns funds to the depositor. |
 | `dispute` | depositor or beneficiary | Freezes a funded escrow. Needs an arbiter. Records `disputed_at`. |
 | `resolve` | arbiter | Splits funds per `split_bps`. Only from `Disputed`. |
+| `preview_resolve` | anyone | Read-only: the fee and both shares `resolve(split_bps)` would pay, from the same code. Only from `Disputed`. |
 | `resolve_timeout` | depositor or beneficiary | Refunds the depositor once `dispute_timeout` has passed since `dispute`. Only from `Disputed`. |
 | `extend_deadline` | depositor and beneficiary (both sign) | Moves the deadline of a funded escrow later, before it is reached. Emits `DeadlineExtended`. |
 | `time_to_deadline` | anyone | Seconds until the deadline by the ledger clock; `0` once reached. |

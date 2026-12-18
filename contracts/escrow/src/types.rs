@@ -128,3 +128,16 @@ pub struct EscrowSummary {
     /// with a dispute timeout. `None` in every other case.
     pub unlocks_at: Option<u64>,
 }
+
+/// The payout `resolve` would make for a given split, as returned by
+/// `preview_resolve`. The three amounts always sum to the escrowed amount.
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ResolvePreview {
+    /// Arbiter fee, paid first.
+    pub fee: i128,
+    /// Share paid to the beneficiary.
+    pub to_beneficiary: i128,
+    /// Share paid to the depositor.
+    pub to_depositor: i128,
+}

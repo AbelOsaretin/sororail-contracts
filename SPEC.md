@@ -143,6 +143,7 @@ Funds held by the contract, released on a condition.
 - `fund()` — pulls tokens from depositor and records `funded_at`
 - `get()` — the `Escrow` record. Timestamps: `created_at: u64` (set by `init`), `funded_at: Option<u64>` (set by `fund`), `disputed_at: Option<u64>` (set by `dispute`); none changes once set.
 - `extend_deadline(new_deadline)` — moves the deadline of a `Funded` escrow later. Requires auth from both depositor and beneficiary. Fails with `DeadlinePassed` at or after the current deadline and with `InvalidTimeRange` unless `new_deadline` is strictly later. Emits `DeadlineExtended`.
+- `preview_resolve(split_bps)` — read-only view: the `fee`, `to_beneficiary` and `to_depositor` that `resolve(split_bps)` would pay, computed by the same code. Fails with `EscrowNotDisputed` outside `Disputed` and `InvalidBasisPoints` above `10000`.
 - `time_to_deadline()` — read-only view: seconds until `deadline` on the ledger clock, `0` once reached.
 - `resolve_timeout(caller)` — callable by depositor or beneficiary once `dispute_timeout` has elapsed since `dispute`; refunds the depositor. Requires a configured timeout (`EscrowNoDisputeTimeout`) and fails with `EscrowDisputeTimeoutNotReached` before it elapses. The arbiter's `resolve` stays callable until this runs.
 - `release(caller)` — beneficiary receives; callable by depositor or arbiter
@@ -263,6 +264,7 @@ Every public function, and which address(es) may call it. "—" means the functi
 | `escrow`       | `resolve`               | arbiter                                                         |
 | `escrow`       | `extend_deadline`       | depositor and beneficiary (both sign)                           |
 | `escrow`       | `resolve_timeout`       | depositor or beneficiary (after `dispute_timeout`)              |
+| `escrow`       | `preview_resolve`       | —                                                               |
 | `escrow`       | `time_to_deadline`      | —                                                               |
 | `escrow`       | `state`, `bump`, `get`  | —                                                                |
 | `stream`       | `create`                | sender                                                          |

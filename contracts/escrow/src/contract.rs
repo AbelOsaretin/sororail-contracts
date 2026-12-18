@@ -3,7 +3,7 @@ use sororail_common::{auth, math, Error};
 
 use crate::{
     events, storage,
-    types::{Escrow, State},
+    types::{Escrow, ResolvePreview, State},
 };
 
 const DISPUTE_GRACE_PERIOD_SECONDS: u64 = 7 * 24 * 60 * 60;
@@ -224,15 +224,7 @@ impl EscrowContract {
         if escrow.state == State::Disputed {
             let dispute_timeout = escrow.deadline.saturating_add(DISPUTE_GRACE_PERIOD_SECONDS);
             if now >= dispute_timeout {
-                escrow.state = State::Refunded;
-                storage::save(&env, &escrow);
-                Self::pay(&env, &escrow, &escrow.depositor, escrow.amount);
-                events::Refunded {
-                    depositor: escrow.depositor.clone(),
-                    amount: escrow.amount,
-                    refunded_by: caller,
-                }
-                .publish(&env);
+                Self::refund_depositor(&env, &mut escrow, caller);
                 return Ok(());
             }
             // If disputed but within the grace period, require arbiter permission.
@@ -249,16 +241,7 @@ impl EscrowContract {
             return Err(Error::DeadlineNotReached);
         }
 
-        escrow.state = State::Refunded;
-        storage::save(&env, &escrow);
-
-        Self::pay(&env, &escrow, &escrow.depositor, escrow.amount);
-        events::Refunded {
-            depositor: escrow.depositor.clone(),
-            amount: escrow.amount,
-            refunded_by: caller,
-        }
-        .publish(&env);
+        Self::refund_depositor(&env, &mut escrow, caller);
         Ok(())
     }
 
@@ -313,16 +296,7 @@ impl EscrowContract {
             Error::EscrowDisputeTimeoutNotReached,
         )?;
 
-        escrow.state = State::Refunded;
-        storage::save(&env, &escrow);
-
-        Self::pay(&env, &escrow, &escrow.depositor, escrow.amount);
-        events::Refunded {
-            depositor: escrow.depositor.clone(),
-            amount: escrow.amount,
-            refunded_by: caller,
-        }
-        .publish(&env);
+        Self::refund_depositor(&env, &mut escrow, caller);
         Ok(())
     }
 
@@ -415,9 +389,11 @@ impl EscrowContract {
         let arbiter = escrow.arbiter.clone().ok_or(Error::EscrowNoArbiter)?;
         arbiter.require_auth();
 
-        let fee = math::mul_bps(escrow.amount, escrow.arbiter_fee_bps)?;
-        let after_fee = escrow.amount - fee;
-        let (to_beneficiary, to_depositor) = math::split_bps(after_fee, split_bps)?;
+        let ResolvePreview {
+            fee,
+            to_beneficiary,
+            to_depositor,
+        } = Self::payouts(&escrow, split_bps)?;
 
         escrow.state = State::Resolved;
         storage::save(&env, &escrow);
@@ -440,6 +416,19 @@ impl EscrowContract {
         }
         .publish(&env);
         Ok(())
+    }
+
+    /// What `resolve(split_bps)` would pay out right now, without paying it.
+    ///
+    /// Uses the same computation as `resolve`, so the returned fee and shares
+    /// are exactly the amounts `resolve` would transfer. Fails with the same
+    /// errors, [`Error::EscrowNotDisputed`] outside `Disputed` and
+    /// [`Error::InvalidBasisPoints`] for `split_bps` above `10_000`. Read-only
+    /// and requires no authorization, so it does not extend the TTL.
+    pub fn preview_resolve(env: Env, split_bps: u32) -> Result<ResolvePreview, Error> {
+        let escrow = storage::load_view(&env)?;
+        auth::require(escrow.state == State::Disputed, Error::EscrowNotDisputed)?;
+        Self::payouts(&escrow, split_bps)
     }
 
     /// The current lifecycle position.
@@ -508,6 +497,35 @@ impl EscrowContract {
             return Err(Error::EscrowClosed);
         }
         auth::require(escrow.state == State::Funded, Error::EscrowNotFunded)
+    }
+
+    /// Moves the escrow to `Refunded` and returns the full amount to the
+    /// depositor. State is persisted before the transfer, as in `pay`.
+    fn refund_depositor(env: &Env, escrow: &mut Escrow, caller: Address) {
+        escrow.state = State::Refunded;
+        storage::save(env, escrow);
+
+        Self::pay(env, escrow, &escrow.depositor, escrow.amount);
+        events::Refunded {
+            depositor: escrow.depositor.clone(),
+            amount: escrow.amount,
+            refunded_by: caller,
+        }
+        .publish(env);
+    }
+
+    /// Fee and both shares for `split_bps`. The single source of truth for
+    /// `resolve` and `preview_resolve`, so a preview cannot drift from the
+    /// transfers. Pure and O(1): no storage access.
+    fn payouts(escrow: &Escrow, split_bps: u32) -> Result<ResolvePreview, Error> {
+        let fee = math::mul_bps(escrow.amount, escrow.arbiter_fee_bps)?;
+        let after_fee = math::sub(escrow.amount, fee)?;
+        let (to_beneficiary, to_depositor) = math::split_bps(after_fee, split_bps)?;
+        Ok(ResolvePreview {
+            fee,
+            to_beneficiary,
+            to_depositor,
+        })
     }
 
     /// Sends `amount` of the escrowed token from this contract to `to`.
