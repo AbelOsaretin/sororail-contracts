@@ -19,6 +19,10 @@ impl EscrowContract {
     /// `fund` will later pull, so a third party must not be able to name
     /// someone else as depositor.
     ///
+    /// `depositor` and `beneficiary` must differ ([`Error::IdenticalParties`]):
+    /// an escrow between one address and itself can only hand funds back to
+    /// whoever supplied them.
+    ///
     /// `deadline` is a ledger timestamp and must be in the future. After it
     /// passes, the depositor may refund unilaterally.
     ///
@@ -57,6 +61,7 @@ impl EscrowContract {
         if storage::is_initialized(&env) {
             return Err(Error::AlreadyInitialized);
         }
+        auth::require_distinct(&depositor, &beneficiary)?;
         math::require_positive(amount)?;
         if deadline <= env.ledger().timestamp() {
             return Err(Error::InvalidTimeRange);

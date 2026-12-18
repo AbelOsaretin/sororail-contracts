@@ -206,3 +206,68 @@ mod conservation_properties {
         }
     }
 }
+
+mod cancel_after_withdrawals_properties {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    /// A withdrawal history step: time passes, or the recipient tries to
+    /// withdraw (some attempts are invalid on purpose and must be no-ops).
+    #[derive(Clone, Copy, Debug)]
+    enum Step {
+        Advance(u64),
+        WithdrawAll,
+        WithdrawSome(i128),
+    }
+
+    fn step_strategy() -> impl Strategy<Value = Step> {
+        prop_oneof![
+            (1u64..=2_000).prop_map(Step::Advance),
+            Just(Step::WithdrawAll),
+            (-5i128..=500).prop_map(Step::WithdrawSome),
+        ]
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        /// After any history of advances and withdrawals, `cancel` settles
+        /// the accrued remainder to the recipient and refunds the rest to
+        /// the sender, leaving the contract holding nothing.
+        #[test]
+        fn cancel_after_random_withdrawals_drains_the_contract(
+            rate in 1i128..=1_000,
+            span in 1u64..=1_000,
+            steps in proptest::collection::vec(step_strategy(), 0..=24),
+        ) {
+            let start = 1_000_000u64;
+            let te = TestEnv::at(start);
+            let (token, sender) = te.make_token(1_000_000_000_000_000);
+            let recipient = te.make_address();
+            let env = te.env().clone();
+            let client = StreamContractClient::new(&env, &env.register(StreamContract, ()));
+            client.create(&sender, &recipient, &token.address, &rate, &start, &(start + span), &true);
+            let sender_after_create = token.balance(&sender);
+
+            for step in steps {
+                match step {
+                    Step::Advance(delta) => te.advance_by(delta),
+                    Step::WithdrawAll => {
+                        let _ = client.try_withdraw(&None);
+                    }
+                    Step::WithdrawSome(amount) => {
+                        let _ = client.try_withdraw(&Some(amount));
+                    }
+                }
+            }
+            client.cancel();
+
+            let s = client.get();
+            prop_assert_eq!(token.balance(&client.address), 0, "contract not drained: {:?}", s);
+            prop_assert_eq!(s.withdrawn + s.refunded, s.deposited, "payouts differ from deposit: {:?}", s);
+            prop_assert_eq!(token.balance(&recipient), s.withdrawn, "recipient total: {:?}", s);
+            prop_assert_eq!(token.balance(&sender), sender_after_create + s.refunded, "sender refund: {:?}", s);
+        }
+    }
+}

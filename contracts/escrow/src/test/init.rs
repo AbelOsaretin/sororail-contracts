@@ -166,29 +166,22 @@ fn init_rejects_arbiter_equal_to_depositor_or_beneficiary() {
 }
 
 #[test]
-fn init_allows_no_arbiter_even_when_depositor_equals_beneficiary() {
+fn init_rejects_depositor_equal_to_beneficiary_before_authorization() {
+    // No `mock_all_auths`: the check must fire before `require_auth`, which
+    // would otherwise abort the call with an authorization failure.
     let env = TestEnv::at(START_TS).env().clone();
-    env.mock_all_auths();
     let party = Address::generate(&env);
     let token = Address::generate(&env);
     let client = EscrowContractClient::new(&env, &env.register(EscrowContract, ()));
 
-    // Neutrality applies only when Some(arbiter) is requested. Existing
-    // no-arbitration and same-party agreements remain backward-compatible.
-    client.init(
-        &party,
-        &party,
-        &None,
-        &token,
-        &AMOUNT,
-        &DEADLINE,
-        &None,
-        &None,
-        &0,
-    );
-    let agreement = client.get();
-    assert_eq!(agreement.arbiter, None);
-    assert_eq!(agreement.depositor, agreement.beneficiary);
+    for arbiter in [None, Some(Address::generate(&env))] {
+        assert_eq!(
+            client.try_init(&party, &party, &arbiter, &token, &AMOUNT, &DEADLINE, &None, &None, &0),
+            Err(Ok(Error::IdenticalParties))
+        );
+    }
+    // The rejected attempt did not consume the one-time init slot.
+    assert_eq!(client.try_get(), Err(Ok(Error::NotInitialized)));
 }
 
 #[test]

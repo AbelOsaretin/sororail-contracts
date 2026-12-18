@@ -51,3 +51,15 @@ fn balance_of_shows_the_recipient_accrued_minus_withdrawn_and_the_sender_the_uns
     assert_eq!(f.client.balance_of(&f.outsider), 0);
     f.assert_conserved();
 }
+
+// ----------------------------------------------------------------- parties
+
+#[test]
+fn parties_reports_sender_and_recipient_and_follows_a_recipient_transfer() {
+    let f = Fixture::new(true);
+    assert_eq!(f.client.parties(), (f.sender.clone(), f.recipient.clone()));
+
+    f.client.transfer_recipient(&f.outsider);
+
+    assert_eq!(f.client.parties(), (f.sender.clone(), f.outsider.clone()));
+}
