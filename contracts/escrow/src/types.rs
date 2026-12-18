@@ -115,3 +115,16 @@ pub struct Escrow {
     /// Current lifecycle position.
     pub state: State,
 }
+
+/// The fields a card UI needs, read in one call (#626).
+#[contracttype]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct EscrowSummary {
+    /// The current lifecycle position.
+    pub state: State,
+    /// Ledger timestamp after which the depositor may unilaterally refund.
+    pub deadline: u64,
+    /// Ledger time at which `resolve_timeout` opens for a `Disputed` escrow
+    /// with a dispute timeout. `None` in every other case.
+    pub unlocks_at: Option<u64>,
+}

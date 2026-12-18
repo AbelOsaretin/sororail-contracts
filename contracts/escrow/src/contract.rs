@@ -470,6 +470,25 @@ impl EscrowContract {
         Ok(storage::load_view(&env)?.arbiter)
     }
 
+    /// State, deadline and dispute unlock time in one read, so a card UI
+    /// needs one call instead of `state`, `get` and `arbiter` (#626).
+    pub fn summary(env: Env) -> Result<crate::types::EscrowSummary, Error> {
+        let escrow = storage::load_view(&env)?;
+        let unlocks_at = if escrow.state == State::Disputed {
+            escrow
+                .disputed_at
+                .zip(escrow.dispute_timeout)
+                .map(|(disputed_at, timeout)| disputed_at.saturating_add(timeout))
+        } else {
+            None
+        };
+        Ok(crate::types::EscrowSummary {
+            state: escrow.state,
+            deadline: escrow.deadline,
+            unlocks_at,
+        })
+    }
+
     /// The depositor and beneficiary as (depositor, beneficiary).
     pub fn parties(env: Env) -> Result<(Address, Address), Error> {
         let escrow = storage::load_view(&env)?;
