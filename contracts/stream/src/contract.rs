@@ -39,21 +39,14 @@ impl StreamContract {
         stop: u64,
         cancellable: bool,
     ) -> Result<(), Error> {
-        if storage::is_initialized(&env) {
-            return Err(Error::AlreadyInitialized);
-        }
-        auth::require_distinct(&sender, &recipient)?;
-        // A stream that pays in its own address would fail confusingly at the
-        // first transfer (#395). Same variant as `withdraw_to` naming this
-        // contract: the contract itself may not take part in its own flow.
-        auth::require_distinct(&token, &env.current_contract_address())?;
-        math::require_positive(rate_per_second)?;
-        if stop <= start {
-            return Err(Error::InvalidTimeRange);
-        }
-        let deposited = math::mul(
+        let deposited = Self::required_deposit(
+            &env,
+            &sender,
+            &recipient,
+            &token,
             rate_per_second,
-            math::sub(i128::from(stop), i128::from(start))?,
+            start,
+            stop,
         )?;
 
         sender.require_auth();
@@ -92,7 +85,8 @@ impl StreamContract {
 
     /// Previews the upfront deposit without authorization, token movement,
     /// state writes or emitted events. Uses exactly the validation applied by
-    /// `create`, including the check for an existing stream and overflow.
+    /// `create`, including the check for an existing stream, the token check
+    /// and overflow.
     ///
     /// The token address and cancellation flag do not change the deposit,
     /// but remain positional arguments to mirror `create`'s public ABI.
@@ -107,8 +101,8 @@ impl StreamContract {
         stop: u64,
         cancellable: bool,
     ) -> Result<i128, Error> {
-        let _ = (token, cancellable);
-        Self::required_deposit(&env, &sender, &recipient, rate_per_second, start, stop)
+        let _ = cancellable;
+        Self::required_deposit(&env, &sender, &recipient, &token, rate_per_second, start, stop)
     }
 
     /// Withdraws accrued funds to the recipient.
@@ -361,6 +355,7 @@ impl StreamContract {
         env: &Env,
         sender: &Address,
         recipient: &Address,
+        token: &Address,
         rate_per_second: i128,
         start: u64,
         stop: u64,
@@ -371,6 +366,10 @@ impl StreamContract {
         if sender == recipient {
             return Err(Error::IdenticalParties);
         }
+        // A stream that pays in its own address would fail confusingly at the
+        // first transfer (#395). Same variant as `withdraw_to` naming this
+        // contract: the contract itself may not take part in its own flow.
+        auth::require_distinct(token, &env.current_contract_address())?;
         math::require_positive(rate_per_second)?;
         if stop <= start {
             return Err(Error::InvalidTimeRange);
