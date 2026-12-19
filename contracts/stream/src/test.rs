@@ -30,6 +30,7 @@ mod fee_on_transfer;
 mod lifecycle;
 mod properties;
 mod top_up;
+mod transfer_recipient;
 mod views;
 mod withdraw;
 

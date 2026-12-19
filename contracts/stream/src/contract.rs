@@ -318,9 +318,10 @@ impl StreamContract {
     /// Transfers the stream to a new recipient, allowing the stream to be handed
     /// to a different address. Only the current recipient may do this.
     ///
-    /// The new recipient must be different from the current recipient, but can
-    /// be the same as the sender. This allows the stream's funds to revert to
-    /// the sender by explicit handoff (not just by cancellation).
+    /// The new recipient must differ from the current recipient, the sender
+    /// and this contract: handing a stream to its own sender would collapse
+    /// both roles into one address, and naming this contract would strand
+    /// funds in the stream ([`Error::IdenticalParties`]).
     ///
     /// Any accrued but unwithdrawn amount remains the property of the current
     /// (original) recipient and must be withdrawn before the transfer.
@@ -332,6 +333,8 @@ impl StreamContract {
         stream.recipient.require_auth();
 
         auth::require_distinct(&new_recipient, &stream.recipient)?;
+        auth::require_distinct(&new_recipient, &stream.sender)?;
+        auth::require_distinct(&new_recipient, &env.current_contract_address())?;
 
         let old_recipient = stream.recipient.clone();
         stream.recipient = new_recipient.clone();
