@@ -41,6 +41,16 @@ fn preview_create_and_create_return_identical_errors_for_invalid_inputs() {
         Err(Ok(Error::IdenticalParties))
     );
 
+    // The stream contract itself is rejected as the token by both paths.
+    assert_eq!(
+        c.try_preview_create(&sender, &recipient, &c.address, &RATE, &START, &STOP, &true),
+        Err(Ok(Error::IdenticalParties))
+    );
+    assert_eq!(
+        c.try_create(&sender, &recipient, &c.address, &RATE, &START, &STOP, &true),
+        Err(Ok(Error::IdenticalParties))
+    );
+
     // Error precedence must remain identical for inputs with multiple faults.
     assert_eq!(
         c.try_preview_create(&sender, &sender, &token, &0, &STOP, &START, &false),
