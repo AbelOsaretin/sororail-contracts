@@ -659,3 +659,71 @@ mod proptest_resolve {
         }
     }
 }
+
+// -------------------------------------------------------- preview_resolve
+
+#[test]
+fn preview_resolve_matches_the_actual_transfers_for_several_splits() {
+    for (fee_bps, split_bps) in [
+        (0u32, 0u32),
+        (0, 5_000),
+        (250, 3_333),
+        (1_000, 10_000),
+        (333, 1),
+    ] {
+        let f = Fixture::funded(true);
+        f.env.as_contract(&f.client.address, || {
+            let mut escrow = crate::storage::load(&f.env).unwrap();
+            escrow.arbiter_fee_bps = fee_bps;
+            crate::storage::save(&f.env, &escrow);
+        });
+        f.client.dispute(&f.depositor);
+        let preview = f.client.preview_resolve(&split_bps);
+
+        let depositor_before = f.token.balance(&f.depositor);
+        f.client.resolve(&split_bps);
+
+        assert_eq!(
+            preview.fee,
+            f.token.balance(&f.arbiter),
+            "fee at {fee_bps}/{split_bps}"
+        );
+        assert_eq!(preview.to_beneficiary, f.token.balance(&f.beneficiary));
+        assert_eq!(
+            preview.to_depositor,
+            f.token.balance(&f.depositor) - depositor_before
+        );
+        assert_eq!(
+            preview.fee + preview.to_beneficiary + preview.to_depositor,
+            AMOUNT
+        );
+    }
+}
+
+#[test]
+fn preview_resolve_changes_nothing() {
+    let f = Fixture::funded(true);
+    f.client.dispute(&f.depositor);
+    f.client.preview_resolve(&5_000);
+    assert_eq!(f.client.state(), State::Disputed);
+    assert_eq!(f.escrow_balance(), AMOUNT);
+}
+
+#[test]
+fn preview_resolve_requires_a_dispute() {
+    let f = Fixture::funded(true);
+    assert_eq!(
+        f.client.try_preview_resolve(&5_000),
+        Err(Ok(Error::EscrowNotDisputed))
+    );
+}
+
+#[test]
+fn preview_resolve_rejects_basis_points_above_the_maximum() {
+    let f = Fixture::funded(true);
+    f.client.dispute(&f.depositor);
+    assert_eq!(
+        f.client.try_preview_resolve(&10_001),
+        Err(Ok(Error::InvalidBasisPoints))
+    );
+}

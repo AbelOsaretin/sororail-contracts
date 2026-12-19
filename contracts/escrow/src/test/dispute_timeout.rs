@@ -222,3 +222,91 @@ fn resolve_timeout_emits_refunded_event() {
     };
     assert_eq!(last, &expected.to_xdr(&f.env, &f.client.address));
 }
+
+// ------------------------------------- dispute timeout + grace period
+//
+// Two clocks can end a dispute in the depositor's favour:
+//   * `resolve_timeout` (parties only) opens at `disputed_at + TIMEOUT`;
+//   * `refund` (anyone) opens at `DEADLINE + GRACE`.
+// Whichever opens first applies; the SECURITY.md timeline maps to these tests.
+
+/// The grace period, pinned here independently of the contract constant.
+const GRACE: u64 = 7 * 24 * 60 * 60;
+
+fn disputed_at(timeout: u64, at: u64) -> Fixture<'static> {
+    let f = Fixture::with_dispute_timeout(timeout);
+    f.client.fund();
+    f.env.ledger().with_mut(|l| l.timestamp = at);
+    f.client.dispute(&f.depositor);
+    f
+}
+
+fn set_time(f: &Fixture<'_>, ts: u64) {
+    f.env.ledger().with_mut(|l| l.timestamp = ts);
+}
+
+#[test]
+fn timeline_a_dispute_before_deadline_timeout_opens_before_the_deadline() {
+    // disputed_at + TIMEOUT < DEADLINE: only `resolve_timeout` is open, and
+    // `refund` stays closed to everyone.
+    let f = disputed_at(TIMEOUT, DISPUTED_AT);
+    set_time(&f, DISPUTED_AT + TIMEOUT);
+    assert_eq!(
+        f.client.try_refund(&f.outsider),
+        Err(Ok(Error::Unauthorized))
+    );
+    f.client.resolve_timeout(&f.beneficiary);
+    assert_eq!(f.client.state(), State::Refunded);
+}
+
+#[test]
+fn timeline_b_dispute_before_deadline_grace_opens_first_when_timeout_is_longer() {
+    // disputed_at + TIMEOUT > DEADLINE + GRACE: `resolve_timeout` is still
+    // closed when the grace period ends, and anyone may then `refund`.
+    let timeout = DEADLINE + GRACE - DISPUTED_AT + 1;
+    let f = disputed_at(timeout, DISPUTED_AT);
+    set_time(&f, DEADLINE + GRACE);
+    assert_eq!(
+        f.client.try_resolve_timeout(&f.depositor),
+        Err(Ok(Error::EscrowDisputeTimeoutNotReached))
+    );
+    f.client.refund(&f.outsider);
+    assert_eq!(f.client.state(), State::Refunded);
+}
+
+#[test]
+fn timeline_c_grace_refund_is_closed_one_second_before_the_grace_ends() {
+    let f = disputed_at(DEADLINE + GRACE, DISPUTED_AT);
+    set_time(&f, DEADLINE + GRACE - 1);
+    assert_eq!(
+        f.client.try_refund(&f.depositor),
+        Err(Ok(Error::DeadlineNotReached))
+    );
+    assert_eq!(f.client.state(), State::Disputed);
+}
+
+#[test]
+fn timeline_d_dispute_after_deadline_timeout_opens_inside_the_grace_period() {
+    // Disputed after the deadline: the timeout still counts from the dispute,
+    // and opens before the grace period ends, while `refund` is closed.
+    let late = DEADLINE + 100;
+    let f = disputed_at(TIMEOUT, late);
+    set_time(&f, late + TIMEOUT);
+    assert_eq!(
+        f.client.try_refund(&f.depositor),
+        Err(Ok(Error::DeadlineNotReached))
+    );
+    f.client.resolve_timeout(&f.depositor);
+    assert_eq!(f.client.state(), State::Refunded);
+}
+
+#[test]
+fn timeline_e_dispute_after_the_grace_period_is_refundable_immediately() {
+    // The grace period already elapsed when the dispute was raised, so
+    // `refund` is open at once, without waiting for the timeout.
+    let late = DEADLINE + GRACE + 1;
+    let f = disputed_at(TIMEOUT, late);
+    f.client.refund(&f.outsider);
+    assert_eq!(f.client.state(), State::Refunded);
+    assert_eq!(f.escrow_balance(), 0);
+}
