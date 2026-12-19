@@ -106,7 +106,92 @@ mod conservation_properties {
     enum Op {
         Advance(u64),
         Claim,
+        ClaimAmount(i128),
         Revoke,
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(64))]
+
+        /// The vesting conservation invariant
+        /// `claimed + returned + remaining == total` holds after every call of
+        /// an arbitrary sequence of claim / claim_amount / revoke calls, the
+        /// contract's real token balance always equals `remaining`, and
+        /// `claimed` never exceeds what has vested.
+        #[test]
+        fn conservation_holds_after_any_call_sequence(
+            total in 1i128..=1_000_000_000,
+            duration in 1u64..=1_000,
+            cliff_frac in 0u64..=100,
+            ops in proptest::collection::vec(prop_oneof![
+                (1u64..=500).prop_map(Op::Advance),
+                Just(Op::Claim),
+                (-1_000_000i128..=2_000_000).prop_map(Op::ClaimAmount),
+                Just(Op::Revoke),
+            ], 1..=24),
+        ) {
+            let start = 1_000_000u64;
+            let cliff = duration.saturating_mul(cliff_frac) / 100;
+            let te = TestEnv::at(start);
+            let (token, grantor) = te.make_token(1_000_000_000_000_000);
+            let token_address = token.address.clone();
+            let beneficiary = te.make_address();
+            let env = te.env().clone();
+
+            let client = VestingContractClient::new(&env, &env.register(VestingContract, ()));
+            client.create(
+                &grantor,
+                &beneficiary,
+                &token_address,
+                &total,
+                &start,
+                &cliff,
+                &duration,
+                &true,
+            );
+
+            for op in ops {
+                match op {
+                    Op::Advance(delta) => {
+                        te.advance_by(delta);
+                    }
+                    Op::Claim => {
+                        let _ = client.try_claim();
+                    }
+                    Op::ClaimAmount(amount) => {
+                        let _ = client.try_claim_amount(&amount);
+                    }
+                    Op::Revoke => {
+                        let _ = client.try_revoke();
+                    }
+                }
+
+                let g = client.get();
+                let remaining = client.remaining();
+                let now = env.ledger().timestamp();
+                let vested = g
+                    .vested_amount(now)
+                    .expect("vested_amount must not error");
+                prop_assert!(
+                    g.claimed >= 0 && g.returned >= 0 && remaining >= 0,
+                    "negative component after {:?}: {:?}", op, g
+                );
+                prop_assert!(
+                    g.claimed <= vested,
+                    "claimed {} exceeded vested {} after {:?}: {:?}", g.claimed, vested, op, g
+                );
+                prop_assert_eq!(
+                    g.claimed + g.returned + remaining,
+                    g.total,
+                    "conservation violated after {:?}: {:?}", op, g
+                );
+                prop_assert_eq!(
+                    token.balance(&client.address),
+                    remaining,
+                    "held balance diverged from remaining after {:?}: {:?}", op, g
+                );
+            }
+        }
     }
 
     proptest! {
