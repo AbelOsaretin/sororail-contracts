@@ -22,6 +22,10 @@ impl EscrowContract {
     /// `fund` will later pull, so a third party must not be able to name
     /// someone else as depositor.
     ///
+    /// `depositor` and `beneficiary` must differ ([`Error::IdenticalParties`]):
+    /// an escrow between one address and itself can only hand funds back to
+    /// whoever supplied them.
+    ///
     /// `deadline` is a ledger timestamp and must be in the future. After it
     /// passes, the depositor may refund unilaterally.
     ///
@@ -63,6 +67,7 @@ impl EscrowContract {
         // An escrow that holds its own address as the token could never move
         // funds: reject it here instead of failing later at `fund` (#579).
         auth::require_distinct(&token, &env.current_contract_address())?;
+        auth::require_distinct(&depositor, &beneficiary)?;
         math::require_positive(amount)?;
         if deadline <= env.ledger().timestamp() {
             return Err(Error::InvalidTimeRange);

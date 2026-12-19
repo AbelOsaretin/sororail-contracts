@@ -309,6 +309,13 @@ impl StreamContract {
         Ok(())
     }
 
+    /// The sender and current recipient as (sender, recipient). Reflects any
+    /// `transfer_recipient`.
+    pub fn parties(env: Env) -> Result<(Address, Address), Error> {
+        let stream = storage::load_view(&env)?;
+        Ok((stream.sender, stream.recipient))
+    }
+
     /// The full stream record.
     pub fn get(env: Env) -> Result<Stream, Error> {
         storage::load_view(&env)

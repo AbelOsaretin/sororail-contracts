@@ -58,8 +58,9 @@
 //! - `InvalidDuration` is returned only for a zero `dispute_timeout`. The
 //!   deadline is an absolute timestamp, not a span, so a bad deadline is still
 //!   reported as `InvalidTimeRange`.
-//! - `IdenticalParties` -- `init` does not reject `depositor == beneficiary`.
-//!   Such an escrow can only return funds to the address that supplied them.
+//! - `IdenticalParties` -- `init` rejects `depositor == beneficiary`, before
+//!   requesting any authorization. Such an escrow could only return funds to
+//!   the address that supplied them.
 //! - `Underflow`, `DivisionByZero` -- `split_bps` derives the remainder by
 //!   subtraction from a smaller share and divides by the constant `10000`, so
 //!   neither can occur.

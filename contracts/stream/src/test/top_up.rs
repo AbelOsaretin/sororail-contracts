@@ -153,3 +153,39 @@ fn top_up_requires_the_senders_authorization() {
     f.env.set_auths(&[]);
     f.client.top_up(&(RATE * 100));
 }
+
+// ------------------------------------------- top_up_from after transfer
+
+/// Third-party funding after a recipient handoff: the new recipient is paid
+/// what accrues, and cancellation refunds the sender, never the funder or the
+/// previous recipient.
+#[test]
+fn top_up_from_after_transfer_recipient_pays_the_new_recipient_and_refunds_the_sender() {
+    let f = Fixture::new(true);
+    let new_recipient = f.outsider.clone();
+    let extra = RATE * 500;
+    let funder = funded_third_party(&f, extra);
+    let sender_start = f.token.balance(&f.sender);
+
+    f.client.transfer_recipient(&new_recipient);
+    f.client.top_up_from(&funder, &extra);
+    assert_eq!(f.client.get().stop, STOP + 500);
+    assert_eq!(f.token.balance(&funder), 0);
+
+    f.at(START + 300);
+    f.client.withdraw(&None);
+    assert_eq!(f.token.balance(&new_recipient), RATE * 300);
+    assert_eq!(f.token.balance(&f.recipient), 0);
+
+    f.at(START + 400);
+    f.client.cancel();
+
+    let total = DEPOSITED + extra;
+    let refund = total - RATE * 400;
+    assert_eq!(f.token.balance(&new_recipient), RATE * 400);
+    assert_eq!(f.token.balance(&f.recipient), 0);
+    assert_eq!(f.token.balance(&f.sender), sender_start + refund);
+    assert_eq!(f.token.balance(&funder), 0);
+    assert_eq!(f.held(), 0);
+    f.assert_conserved();
+}
