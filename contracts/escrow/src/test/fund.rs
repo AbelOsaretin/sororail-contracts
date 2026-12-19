@@ -88,6 +88,7 @@ fn state_is_terminal_for_each_lifecycle_variant() {
     assert!(State::Refunded.is_terminal());
     assert!(!State::Disputed.is_terminal());
     assert!(State::Resolved.is_terminal());
+    assert!(State::Cancelled.is_terminal());
 }
 
 /// `fund` must reject at exactly the deadline timestamp (#102).

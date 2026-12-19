@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `escrow::dispute_unlocks_at()` returns the earliest time a `Disputed` escrow can be refunded without the arbiter: the sooner of `deadline + DISPUTE_GRACE_PERIOD_SECONDS` and, when configured, `disputed_at + dispute_timeout`. `None` in any other state (#582).
+
 - `stream::preview_create` quotes the upfront deposit without authorization,
   token transfers or storage changes, sharing validation and overflow handling
   with `create` (#394).
@@ -75,6 +77,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Breaking (ABI):** `escrow::State` gains a terminal `Cancelled = 6` variant, and `cancel` now ends in `Cancelled` instead of `Refunded`, so indexers can tell a never-funded escrow from a refunded one. Existing discriminants are unchanged. SDK note: clients decoding `State` must handle the new variant, and code that treated `Refunded` after `cancel` as the signal for a cancelled escrow must check `Cancelled` instead (#580).
+- `escrow::init` rejects its own contract address as `token` with `IdenticalParties`, matching `stream::create`, instead of failing later at `fund` (#579).
+- `escrow::DISPUTE_GRACE_PERIOD_SECONDS` is now a documented module-level constant, referenced from SECURITY.md (#581).
 - **Breaking (events):** `stream::Withdrawn` gains a `destination` data field: the recipient for `withdraw`, the chosen address for `withdraw_to`. Topics are unchanged (`["stream", "withdrawn", recipient]`), so filters keep working; decoders of the data map must add the field (#391).
 - **Breaking (ABI):** the `escrow::Escrow` record returned by `get` gains `created_at: u64` (ledger timestamp set by `init`) and `funded_at: Option<u64>` (set by `fund`; `None` before funding and for an escrow cancelled unfunded). Neither changes after it is set. Clients decoding `Escrow` must add both fields; `init` and `fund` arguments are unchanged (#380).
 - **Breaking (ABI):** `escrow::init` takes a new trailing `dispute_timeout: Option<u64>` argument, and the `Escrow` record gains `dispute_timeout` and `disputed_at` fields. Pass `None` to keep the previous behavior. `Some(0)` is rejected with `InvalidDuration`, and `Some(_)` without an arbiter with `EscrowNoArbiter`.

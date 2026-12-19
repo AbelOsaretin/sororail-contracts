@@ -10,7 +10,7 @@ use soroban_sdk::{
 use sororail_common::{storage::INSTANCE_BUMP, testutils::TestEnv, Error};
 
 use crate::{
-    contract::{EscrowContract, EscrowContractClient},
+    contract::{EscrowContract, EscrowContractClient, DISPUTE_GRACE_PERIOD_SECONDS},
     events::{
         Cancelled, Created, DeadlineExtended, Disputed, Funded, Refunded, Released, Resolved,
     },
@@ -21,6 +21,7 @@ mod budget;
 mod cancel;
 mod dispute;
 mod dispute_timeout;
+mod dispute_unlocks_at;
 mod extend_deadline;
 mod fee_on_transfer;
 mod fund;
